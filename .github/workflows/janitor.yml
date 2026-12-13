@@ -1,0 +1,72 @@
+# Removes what live tests left behind: pull requests, branches, releases and
+# tags older than a day. Each test cleans up after itself; this catches the
+# runs that failed before their clean-up. Anything younger than a day is left
+# alone, so a test that is running is never touched.
+name: janitor
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: janitor
+  cancel-in-progress: false
+
+jobs:
+  clean:
+    name: clean leftovers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # delete branches, tags and releases
+      pull-requests: write # close pull requests
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: close stale pull requests
+        run: |
+          set -euo pipefail
+          cutoff="$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)"
+          gh pr list -R "$REPO" --state open --limit 500 --json number,updatedAt \
+            --jq ".[] | select(.updatedAt < \"$cutoff\") | .number" |
+            while read -r n; do
+              gh pr close "$n" -R "$REPO" --delete-branch --comment "Closed by the janitor: left by a live test over a day ago."
+            done
+
+      - name: delete stale releases and their tags
+        run: |
+          set -euo pipefail
+          cutoff="$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)"
+          gh api "repos/$REPO/releases" --paginate \
+            --jq ".[] | select(.created_at < \"$cutoff\") | .tag_name" |
+            while read -r tag; do
+              gh release delete "$tag" -R "$REPO" --cleanup-tag --yes
+            done
+
+      - name: delete stale branches and tags
+        run: |
+          set -euo pipefail
+          cutoff="$(date -u -d '1 day ago' +%s)"
+          default="$(gh api "repos/$REPO" --jq .default_branch)"
+          # A branch of an open pull request is younger than a day (the step above).
+          open="$(gh pr list -R "$REPO" --state open --limit 500 --json headRefName --jq '.[].headRefName')"
+          for kind in heads tags; do
+            gh api "repos/$REPO/git/matching-refs/$kind/" --paginate --jq '.[] | .ref + " " + .object.sha + " " + .object.type' |
+              while read -r ref sha type; do
+                [ "$ref" = "refs/heads/$default" ] && continue
+                grep -qxF "${ref#refs/heads/}" <<<"$open" && continue
+                # An annotated tag points to a tag object: date it by its tagger.
+                if [ "$type" = tag ]; then
+                  date="$(gh api "repos/$REPO/git/tags/$sha" --jq .tagger.date)"
+                else
+                  date="$(gh api "repos/$REPO/git/commits/$sha" --jq .committer.date)"
+                fi
+                if [ "$(date -u -d "$date" +%s)" -lt "$cutoff" ]; then
+                  gh api -X DELETE "repos/$REPO/git/${ref#refs/}" && echo "deleted $ref"
+                fi
+              done
+          done
