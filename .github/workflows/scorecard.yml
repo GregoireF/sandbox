@@ -22,4 +22,4 @@ jobs:
       pull-requests: read
       checks: read
       security-events: write
-    uses: GregoireF/actionshelf-catalog/.github/workflows/scorecard.yml@a2371f73ff16fa2b377892a0378af799666f2fea # v0.1.0
+    uses: GregoireF/actionshelf-catalog/.github/workflows/scorecard.yml@afb7e8494444b5efdd79c3fdba05c14f12887b9b # v0.1.0
