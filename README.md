@@ -10,3 +10,4 @@ what a failed run left behind. Its settings come from [iac](https://github.com/G
 | Tool | Live test | Access |
 | --- | --- | --- |
 | [ship-it](https://github.com/GregoireF/ship-it) | `nightly-real.yml`, every night | GitHub App `ship-it-sandbox-runner`, from ship-it's `sandbox` environment |
+| [actionshelf](https://github.com/GregoireF/actionshelf) | each catalog release candidate, before it is tagged: `sync --catalog-sha`, then a pull request where every job and `gate` pass | The owner, by hand ([release the catalog](https://github.com/GregoireF/actionshelf/blob/main/docs/how-to/release-the-catalog.md)) |
